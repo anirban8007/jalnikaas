@@ -4,7 +4,7 @@ import {
   runRedisPipeline,
   type ApiRequest,
   type ApiResponse,
-} from '../../lib/telemetryRedis';
+} from '../../lib/telemetryRedis.js';
 
 const TELEMETRY_HASH = 'jalnikaas:pi-telemetry';
 const validNodeCodes = new Set(
