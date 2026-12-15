@@ -38,7 +38,7 @@ environment as `PI_TELEMETRY_API_KEY`. Verify the deployment by opening
 `/api/telemetry`; it should return HTTP 200 with a `readings` object, not 404.
 
 The two-box bench API is `GET /api/telemetry/bench` (HTTP 200) and authenticated
-`POST /api/telemetry/bench` (HTTP 202 when accepted). It shares the Redis and API-key
+`POST /api/telemetry/bench` (HTTP 200 after a physical reading is persisted; simulated packets receive HTTP 202 but are not stored). It shares the Redis and API-key
 configuration above. The officer and farmer **Live** views show measured Box A / Box B
 levels, the junction comparison, and the reported LED/buzzer output state. The farmer
 view is scoped to the currently selected location. If the Vercel host returns
