@@ -270,7 +270,7 @@ def post_telemetry(url: str, payload: Dict[str, Any], timeout_s: float = 4.0) ->
     request = urllib.request.Request(url, data=data, headers=headers, method="POST")
     try:
         with urllib.request.urlopen(request, timeout=timeout_s) as response:
-            response.read()
+            print(f"[POST] HTTP {response.getcode()}")
     except (urllib.error.URLError, TimeoutError, OSError) as exc:
         print(f"[WARN] Failed to POST telemetry to {url}: {exc}", file=sys.stderr)
 
