@@ -1539,6 +1539,28 @@ export default function App() {
               />
             )}
 
+            {farmerTab === 'monitoring' && (
+              <LiveMonitoringView
+                locations={[currentLocation]}
+                selectedLocationId={currentLocation.id}
+                onSelectLocation={handleSelectLocation}
+                language={language}
+                isSimulating={isSimulating}
+                onToggleSimulation={() => setIsSimulating(!isSimulating)}
+                onTriggerStorm={() => handleTriggerScenario(1)}
+                onTriggerBackflow={() => handleTriggerScenario(2)}
+                thresholds={thresholds}
+                piReading={piTelemetry[currentLocation.nodeCode]}
+                piTelemetryAvailable={piTelemetryAvailable}
+                benchModeEnabled={benchModeEnabled}
+                benchTargetNodeKey={benchTargetNodeKey}
+                benchStatus={
+                  benchTelemetryState?.nodes?.[nodeCodeToNodeKey(currentLocation.nodeCode)] ?? null
+                }
+                farmerMode
+              />
+            )}
+
             {farmerTab === 'field' && (
               <FarmerFieldStatusView
                 area={currentArea}

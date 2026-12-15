@@ -37,6 +37,14 @@ The API key is not stored in `config.json`. Set the same new key in the Pi proce
 environment as `PI_TELEMETRY_API_KEY`. Verify the deployment by opening
 `/api/telemetry`; it should return HTTP 200 with a `readings` object, not 404.
 
+The two-box bench API is `GET /api/telemetry/bench` (HTTP 200) and authenticated
+`POST /api/telemetry/bench` (HTTP 202 when accepted). It shares the Redis and API-key
+configuration above. The officer and farmer **Live** views show measured Box A / Box B
+levels, the junction comparison, and the reported LED/buzzer output state. The farmer
+view is scoped to the currently selected location. If the Vercel host returns
+`DEPLOYMENT_NOT_FOUND`, assign the domain to an active Vercel deployment and redeploy;
+that error means the host has no deployment to serve.
+
 ## Presenter mode (for demos)
 
 Open http://localhost:3000/?demo=1 (or add #demo to the address), or press **Shift + D**, to show the presenter panel.

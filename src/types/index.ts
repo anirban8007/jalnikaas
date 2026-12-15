@@ -42,6 +42,7 @@ export type UserRole = 'farmer' | 'officer';
 
 export type FarmerTab =
   | 'home'
+  | 'monitoring'
   | 'field'
   | 'alerts'
   | 'recommendations'

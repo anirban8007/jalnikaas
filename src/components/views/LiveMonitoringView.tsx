@@ -43,7 +43,7 @@ interface LiveMonitoringViewProps {
   onToggleSimulation: () => void;
   onTriggerStorm: () => void;
   onTriggerBackflow: () => void;
-  onOpenThresholdModal: () => void;
+  onOpenThresholdModal?: () => void;
   onToggleBeacon?: (locationId: string) => void;
   thresholds?: RiskThresholdConfig;
   piReading?: PiTelemetryReading;
@@ -52,6 +52,7 @@ interface LiveMonitoringViewProps {
   benchTargetNodeKey?: string;
   benchStatus?: BenchNodeTelemetrySummary | null;
   onToggleBenchForNode?: (nodeKey: string) => void;
+  farmerMode?: boolean;
 }
 
 export const LiveMonitoringView: React.FC<LiveMonitoringViewProps> = ({
@@ -67,6 +68,7 @@ export const LiveMonitoringView: React.FC<LiveMonitoringViewProps> = ({
   benchTargetNodeKey = 'N1',
   benchStatus = null,
   onToggleBenchForNode,
+  farmerMode = false,
 }) => {
   const [localityFilter, setLocalityFilter] = useState<string>('ALL');
   const [riskFilter, setRiskFilter] = useState<string>('ALL');
@@ -94,9 +96,10 @@ export const LiveMonitoringView: React.FC<LiveMonitoringViewProps> = ({
   const hasBenchReading = Boolean(benchStatus?.reading);
   const hasPiReading = Boolean(piReading);
 
-  // Strict live hardware mode applies whenever this node is receiving Pi hardware telemetry
-  // or is actively bound to Live Pi Bench Mode.
+  // Farmer monitoring is always live-only; it must never present simulated node metrics.
+  // Strict live hardware mode also applies to nodes receiving Pi telemetry or bound to Bench Mode.
   const isNodeLivePi =
+    farmerMode ||
     location.telemetrySource === 'PI_BENCH' ||
     isTargetBenchNode ||
     hasBenchReading ||
@@ -199,92 +202,98 @@ export const LiveMonitoringView: React.FC<LiveMonitoringViewProps> = ({
         </div>
 
         {/* Filter Controls */}
-        <div className="flex flex-wrap items-center gap-2">
-          <select
-            value={localityFilter}
-            onChange={(e) => setLocalityFilter(e.target.value)}
-            className="rounded-lg border border-slate-300 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold text-slate-700 focus:outline-emerald-600"
-          >
-            <option value="ALL">All 4 Localities</option>
-            <option value="LOC-DHR-A">Locality A: Diamond Harbour South</option>
-            <option value="LOC-KKD-B">Locality B: Kakdwip Island North</option>
-            <option value="LOC-BSR-C">Locality C: Basirhat Basin</option>
-            <option value="LOC-SNG-D">Locality D: Singur-Haripal Plain</option>
-          </select>
+        {!farmerMode && (
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              value={localityFilter}
+              onChange={(e) => setLocalityFilter(e.target.value)}
+              className="rounded-lg border border-slate-300 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold text-slate-700 focus:outline-emerald-600"
+            >
+              <option value="ALL">All 4 Localities</option>
+              <option value="LOC-DHR-A">Locality A: Diamond Harbour South</option>
+              <option value="LOC-KKD-B">Locality B: Kakdwip Island North</option>
+              <option value="LOC-BSR-C">Locality C: Basirhat Basin</option>
+              <option value="LOC-SNG-D">Locality D: Singur-Haripal Plain</option>
+            </select>
 
-          <select
-            value={riskFilter}
-            onChange={(e) => setRiskFilter(e.target.value)}
-            className="rounded-lg border border-slate-300 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold text-slate-700 focus:outline-emerald-600"
-          >
-            <option value="ALL">All Risk Conditions</option>
-            <option value="NORMAL">Normal</option>
-            <option value="ELEVATED">Elevated</option>
-            <option value="WARNING">Warning</option>
-            <option value="DANGER">Danger</option>
-            <option value="CRITICAL">Critical</option>
-            <option value="SENSOR_FAULT">Sensor Fault</option>
-          </select>
+            <select
+              value={riskFilter}
+              onChange={(e) => setRiskFilter(e.target.value)}
+              className="rounded-lg border border-slate-300 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold text-slate-700 focus:outline-emerald-600"
+            >
+              <option value="ALL">All Risk Conditions</option>
+              <option value="NORMAL">Normal</option>
+              <option value="ELEVATED">Elevated</option>
+              <option value="WARNING">Warning</option>
+              <option value="DANGER">Danger</option>
+              <option value="CRITICAL">Critical</option>
+              <option value="SENSOR_FAULT">Sensor Fault</option>
+            </select>
 
-          <div className="relative">
-            <Search className="absolute left-2.5 top-2 h-3.5 w-3.5 text-slate-400" />
-            <input
-              type="text"
-              placeholder="Search node code, junction..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-44 sm:w-52 rounded-lg border border-slate-300 bg-slate-50 pl-8 pr-3 py-1.5 text-xs text-slate-800 placeholder-slate-400 focus:outline-emerald-600"
-            />
+            <div className="relative">
+              <Search className="absolute left-2.5 top-2 h-3.5 w-3.5 text-slate-400" />
+              <input
+                type="text"
+                placeholder="Search node code, junction..."
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                className="w-44 sm:w-52 rounded-lg border border-slate-300 bg-slate-50 pl-8 pr-3 py-1.5 text-xs text-slate-800 placeholder-slate-400 focus:outline-emerald-600"
+              />
+            </div>
+
+            {onOpenThresholdModal && (
+              <button
+                type="button"
+                onClick={onOpenThresholdModal}
+                className="flex items-center gap-1.5 rounded-lg border border-emerald-700 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 px-3 py-1.5 text-xs font-bold transition-colors shadow-xs"
+                title="Configure hydraulic risk rules and submergence limits"
+              >
+                <Sliders className="h-3.5 w-3.5 text-emerald-700" />
+                <span>Risk Rules</span>
+              </button>
+            )}
           </div>
-
-          <button
-            type="button"
-            onClick={onOpenThresholdModal}
-            className="flex items-center gap-1.5 rounded-lg border border-emerald-700 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 px-3 py-1.5 text-xs font-bold transition-colors shadow-xs"
-            title="Configure hydraulic risk rules and submergence limits"
-          >
-            <Sliders className="h-3.5 w-3.5 text-emerald-700" />
-            <span>Risk Rules</span>
-          </button>
-        </div>
+        )}
       </div>
 
       {/* 12-Node Selector Chips */}
-      <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none pb-1">
-        {locations.map((loc) => {
-          const isSelected = loc.id === location.id;
-          const locIsPi =
-            loc.telemetrySource === 'PI_BENCH' ||
-            (benchModeEnabled && nodeCodeToNodeKey(loc.nodeCode) === benchTargetNodeKey);
-          let badgeColor = 'bg-slate-100 text-slate-700 hover:bg-slate-200';
-          if (isSelected) {
-            badgeColor = 'bg-emerald-800 text-white shadow-xs ring-1 ring-emerald-600';
-          } else if (loc.riskLevel === 'CRITICAL' || loc.riskLevel === 'DANGER') {
-            badgeColor = 'bg-red-50 text-red-800 border border-red-300';
-          } else if (loc.riskLevel === 'WARNING') {
-            badgeColor = 'bg-amber-50 text-amber-800 border border-amber-300';
-          }
+      {!farmerMode && (
+        <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none pb-1">
+          {locations.map((loc) => {
+            const isSelected = loc.id === location.id;
+            const locIsPi =
+              loc.telemetrySource === 'PI_BENCH' ||
+              (benchModeEnabled && nodeCodeToNodeKey(loc.nodeCode) === benchTargetNodeKey);
+            let badgeColor = 'bg-slate-100 text-slate-700 hover:bg-slate-200';
+            if (isSelected) {
+              badgeColor = 'bg-emerald-800 text-white shadow-xs ring-1 ring-emerald-600';
+            } else if (loc.riskLevel === 'CRITICAL' || loc.riskLevel === 'DANGER') {
+              badgeColor = 'bg-red-50 text-red-800 border border-red-300';
+            } else if (loc.riskLevel === 'WARNING') {
+              badgeColor = 'bg-amber-50 text-amber-800 border border-amber-300';
+            }
 
-          return (
-            <button
-              key={loc.id}
-              onClick={() => onSelectLocation(loc.id)}
-              className={`flex shrink-0 items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-all ${badgeColor}`}
-            >
-              <span className="font-mono text-[10px] font-bold">{loc.nodeCode}</span>
-              <span className="truncate max-w-[120px]">{loc.name.split(' ')[0]}</span>
-              {locIsPi && (
-                <span className="rounded bg-emerald-500/20 px-1 py-0.5 font-mono text-[9px] font-bold uppercase">
-                  PI
-                </span>
-              )}
-              {loc.beaconState.isActive && (
-                <span className="h-2 w-2 rounded-full bg-red-500 animate-ping" />
-              )}
-            </button>
-          );
-        })}
-      </div>
+            return (
+              <button
+                key={loc.id}
+                onClick={() => onSelectLocation(loc.id)}
+                className={`flex shrink-0 items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-all ${badgeColor}`}
+              >
+                <span className="font-mono text-[10px] font-bold">{loc.nodeCode}</span>
+                <span className="truncate max-w-[120px]">{loc.name.split(' ')[0]}</span>
+                {locIsPi && (
+                  <span className="rounded bg-emerald-500/20 px-1 py-0.5 font-mono text-[9px] font-bold uppercase">
+                    PI
+                  </span>
+                )}
+                {loc.beaconState.isActive && (
+                  <span className="h-2 w-2 rounded-full bg-red-500 animate-ping" />
+                )}
+              </button>
+            );
+          })}
+        </div>
+      )}
 
       {/* Selected Node Detailed Inspection Deck */}
       <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs space-y-5">
