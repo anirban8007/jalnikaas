@@ -29,7 +29,7 @@ Install the Pi 5 GPIO support and configure the API key in the process environme
 ```sh
 sudo apt install python3-gpiozero python3-rpi-lgpio
 export PI_TELEMETRY_API_KEY='your-private-server-key'
-python3 jalnikaas_pi5_bench.py --url https://your-deployed-site.example/api/telemetry/bench --node N1
+python3 jalnikaas_pi5_bench.py --url https://this-jalnikaas-lac.vercel.app/api/telemetry/bench --node N1
 ```
 
 The default sensor-to-bed heights are 20 cm; measure and set the actual height of

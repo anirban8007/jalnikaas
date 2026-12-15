@@ -23,7 +23,7 @@ PIN_BUZZER = 18
 
 DEFAULT_CONFIG: Dict[str, Any] = {
     "node_key": "N1",
-    "website_url": "http://localhost:3000/api/telemetry/bench",
+    "website_url": "https://this-jalnikaas-lac.vercel.app/api/telemetry/bench",
     "poll_interval_s": 2.0,
     "samples_per_read": 5,
     "inter_sensor_delay_s": 0.08,
