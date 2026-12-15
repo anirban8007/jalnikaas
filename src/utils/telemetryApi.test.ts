@@ -162,7 +162,7 @@ test('bench telemetry stores measured readings, junction statuses, and physical 
     response
   );
 
-  assert.equal(result.statusCode, 202);
+  assert.equal(result.statusCode, 200);
   const [[command, hashName, nodeKey, serializedReading]] = JSON.parse(commandBody) as string[][];
   const reading = JSON.parse(serializedReading) as Record<string, unknown>;
   assert.equal(command, 'HSET');
