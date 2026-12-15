@@ -20,7 +20,7 @@ test('nodeKeyToNodeCode and nodeCodeToNodeKey convert keys reliably', () => {
   assert.equal(nodeCodeToNodeKey('JN-012'), 'N12');
 });
 
-test('applyBenchTelemetryToLocation sets NORMAL, PI_BENCH source, and honest unequipped flow sensor on safe gravity drainage', () => {
+test('applyBenchTelemetryToLocation keeps unmeasured metrics out of the bench reading', () => {
   const cleanNode = {
     ...baseNodeN1,
     beaconState: { isActive: false, mode: 'OFF' as const, buzzerActive: false },
@@ -51,20 +51,20 @@ test('applyBenchTelemetryToLocation sets NORMAL, PI_BENCH source, and honest une
   assert.equal(updated.flowSensor.status, 'FAULT');
   assert.deepEqual(updated.benchRawDistancesCm, { farmCm: 128, downstreamCm: 142 });
   assert.deepEqual(updated.benchHardwareState, {
-    greenLedOn: true,
+    greenLedOn: false,
     redLedOn: false,
     buzzerOn: false,
     rateOfRiseFromHardware: false,
   });
 });
 
-test('applyBenchTelemetryToLocation triggers DANGER, BACKFLOWING, red LED, and buzzer when Box B exceeds Box A', () => {
+test('applyBenchTelemetryToLocation applies per-box red thresholds over junction comparison', () => {
   const reading: BenchTelemetryReading = {
     nodeKey: 'N1',
     nodeCode: 'JN-001',
-    farmLevelCm: 55,
-    downstreamLevelCm: 68,
-    differentialCm: -13,
+    farmLevelCm: 2.5,
+    downstreamLevelCm: 4.0,
+    differentialCm: -1.5,
     rateOfRiseCmHr: 1.5,
     rateOfRiseFromHardware: true,
     floatTripped: false,
@@ -81,9 +81,12 @@ test('applyBenchTelemetryToLocation triggers DANGER, BACKFLOWING, red LED, and b
   assert.equal(updated.benchHardwareState?.redLedOn, true);
   assert.equal(updated.benchHardwareState?.buzzerOn, true);
   assert.equal(updated.benchHardwareState?.rateOfRiseFromHardware, true);
+  assert.equal(updated.benchJunctionStatus?.boxAStatus, 'RED_ALERT (<3 cm)');
+  assert.equal(updated.benchJunctionStatus?.boxBStatus, 'RED_ALERT (<4.5 cm)');
+  assert.match(updated.benchJunctionStatus?.junctionDetail ?? '', /potential backflow/);
 });
 
-test('applyBenchTelemetryToLocation triggers CRITICAL when floatTripped or farm >= critical', () => {
+test('applyBenchTelemetryToLocation keeps LEDs off outside configured alert bands', () => {
   const reading: BenchTelemetryReading = {
     nodeKey: 'N1',
     nodeCode: 'JN-001',
@@ -97,10 +100,38 @@ test('applyBenchTelemetryToLocation triggers CRITICAL when floatTripped or farm 
   };
 
   const updated = applyBenchTelemetryToLocation(baseNodeN1, reading, DEFAULT_THRESHOLDS);
-  assert.equal(updated.riskLevel, 'CRITICAL');
-  assert.equal(updated.beaconState.isActive, true);
-  assert.equal(updated.benchHardwareState?.redLedOn, true);
-  assert.equal(updated.benchHardwareState?.buzzerOn, true);
+  assert.equal(updated.riskLevel, 'NORMAL');
+  assert.equal(updated.beaconState.isActive, false);
+  assert.equal(updated.benchHardwareState?.greenLedOn, false);
+  assert.equal(updated.benchHardwareState?.redLedOn, false);
+  assert.equal(updated.benchHardwareState?.buzzerOn, false);
+});
+
+test('applyBenchTelemetryToLocation honors green boundaries and red priority', () => {
+  const atUpperGreenBoundary: BenchTelemetryReading = {
+    nodeKey: 'N1',
+    nodeCode: 'JN-001',
+    farmLevelCm: 4.5,
+    downstreamLevelCm: 4.5,
+    differentialCm: 0,
+    rateOfRiseCmHr: 0,
+    timestamp: new Date().toISOString(),
+    receivedAt: new Date().toISOString(),
+  };
+  const green = applyBenchTelemetryToLocation(baseNodeN1, atUpperGreenBoundary);
+  assert.equal(green.benchHardwareState?.greenLedOn, true);
+  assert.equal(green.benchHardwareState?.redLedOn, false);
+  assert.equal(green.benchJunctionStatus?.boxAStatus, 'GREEN_ALERT (3-4.5 cm)');
+  assert.equal(green.benchJunctionStatus?.boxBStatus, 'GREEN_ALERT (3-7 cm)');
+
+  const redPriority = applyBenchTelemetryToLocation(baseNodeN1, {
+    ...atUpperGreenBoundary,
+    farmLevelCm: 2.99,
+    downstreamLevelCm: 7,
+  });
+  assert.equal(redPriority.benchHardwareState?.greenLedOn, false);
+  assert.equal(redPriority.benchHardwareState?.redLedOn, true);
+  assert.equal(redPriority.benchHardwareState?.buzzerOn, true);
 });
 
 test('applyBenchTelemetryToLocation flags SENSOR_FAULT on null, sensorFault, or out-of-range readings', () => {
@@ -121,7 +152,7 @@ test('applyBenchTelemetryToLocation flags SENSOR_FAULT on null, sensorFault, or 
   assert.equal(faulted.riskLevel, 'SENSOR_FAULT');
   assert.equal(faulted.farmSideSensor.status, 'FAULT');
   assert.match(faulted.riskReason, /Ultrasonic echo lost on S1/);
-  assert.equal(faulted.benchHardwareState?.redLedOn, true);
+  assert.equal(faulted.benchHardwareState?.redLedOn, false);
 
   const outOfRangeReading: BenchTelemetryReading = {
     nodeKey: 'N1',
@@ -159,7 +190,7 @@ test('applyBenchTelemetryToLocation clears beacon once mitigation eligibility is
   assert.equal(cleared.riskLevel, 'NORMAL');
   assert.equal(cleared.beaconState.isActive, false);
   assert.equal(cleared.beaconState.mode, 'OFF');
-  assert.equal(cleared.benchHardwareState?.greenLedOn, true);
+  assert.equal(cleared.benchHardwareState?.greenLedOn, false);
   assert.equal(cleared.benchHardwareState?.buzzerOn, false);
 });
 

@@ -5,6 +5,46 @@ The website and Pi must both be online; use the public HTTPS base URL of the run
 website (not the Pi's local dashboard URL). The server keeps the latest reading in
 memory, so it becomes available again after the Pi's next upload if the website restarts.
 
+## Raspberry Pi 5 two-box bench prototype
+
+Use `jalnikaas_pi5_bench.py` for the bench rig with **Box A = Farm Side** and
+**Box B = Canal**. It posts measured water depths, raw ultrasonic distances, the
+per-box junction status, and physical LED/buzzer states to
+`POST /api/telemetry/bench`. Set the same `PI_TELEMETRY_API_KEY` on the website
+server and Pi process. The script does not send inferred flow, capacity, freeboard,
+or rate-of-rise metrics.
+
+The pinout follows `Jal-Nikaas Wiring Guide Simple_3.pdf`:
+
+| Device | BCM / physical pin | Wiring |
+|---|---|---|
+| Sensor A (Box A) TRIG / ECHO | GPIO 17 / Pin 11; GPIO 27 / Pin 13 | Echo through 1 kΩ / 2.0 kΩ divider |
+| Sensor B (Box B) TRIG / ECHO | GPIO 22 / Pin 15; GPIO 23 / Pin 16 | Echo through 1 kΩ / 2.0 kΩ divider |
+| Green LED | GPIO 24 / Pin 18 | 330 Ω series resistor |
+| Red LED | GPIO 25 / Pin 22 | 330 Ω series resistor |
+| Active buzzer | GPIO 18 / Pin 12 | Direct connection, maximum 14 mA at 3.3 V; no transistor |
+
+Install the Pi 5 GPIO support and configure the API key in the process environment:
+
+```sh
+sudo apt install python3-gpiozero python3-rpi-lgpio
+export PI_TELEMETRY_API_KEY='your-private-server-key'
+python3 jalnikaas_pi5_bench.py --url https://your-deployed-site.example/api/telemetry/bench --node N1
+```
+
+The default sensor-to-bed heights are 20 cm; measure and set the actual height of
+each mounted sensor with `--box-a-height` and `--box-b-height`. Water depth is
+calculated as sensor height minus measured top distance, with negative values clamped
+to zero. Median filtering is applied to each sensor, and the script waits at least
+61 ms between the Sensor A and Sensor B measurement windows.
+
+Box B alerts red below 4.5 cm and green in `(3.0, 7.0]` cm unless red takes
+priority. Box A alerts red below 3.0 cm and green in `(3.0, 4.5]` cm. The shared
+red LED and buzzer activate for either red alert; the green LED activates only
+when there is a green alert and no red alert. `--sim` exercises the program without
+GPIO, but simulated packets are deliberately acknowledged and not stored or shown
+as live readings by the website.
+
 ## Configure the website
 
 Set `PI_TELEMETRY_API_KEY` in the website server's environment to a new, long random

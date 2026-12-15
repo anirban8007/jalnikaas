@@ -58,6 +58,20 @@ function isValidPhysicalLevel(val: number | null | undefined): val is number {
   return typeof val === 'number' && Number.isFinite(val) && val >= 0 && val <= 450;
 }
 
+function getBenchBoxStatus(
+  level: number | null,
+  redBelow: number,
+  greenMin: number,
+  greenMax: number
+): string {
+  if (level === null) return 'FAULT';
+  if (level < redBelow) return `RED_ALERT (<${redBelow} cm)`;
+  if (level > greenMin && level <= greenMax) {
+    return `GREEN_ALERT (${greenMin}-${greenMax} cm)`;
+  }
+  return 'NO_ALERT_BAND';
+}
+
 /**
  * Applies a live Raspberry Pi bench reading (/api/telemetry/bench) to a LocationData
  * object using the deterministic riskEngine.ts pipeline.
@@ -73,19 +87,19 @@ export function applyBenchTelemetryToLocation(
   const rawFarm = reading.farmLevelCm;
   const rawDown = reading.downstreamLevelCm;
 
-  const farmValid = !explicitFault && isValidPhysicalLevel(rawFarm);
-  const downValid = !explicitFault && isValidPhysicalLevel(rawDown);
+  const farmValid = isValidPhysicalLevel(rawFarm);
+  const downValid = isValidPhysicalLevel(rawDown);
 
   const farmLevelNumber =
-    typeof rawFarm === 'number' && Number.isFinite(rawFarm) ? Number(rawFarm.toFixed(1)) : null;
+    typeof rawFarm === 'number' && Number.isFinite(rawFarm) ? Number(rawFarm.toFixed(2)) : null;
   const downLevelNumber =
-    typeof rawDown === 'number' && Number.isFinite(rawDown) ? Number(rawDown.toFixed(1)) : null;
+    typeof rawDown === 'number' && Number.isFinite(rawDown) ? Number(rawDown.toFixed(2)) : null;
 
   const updatedFarmSensor = {
     ...loc.farmSideSensor,
     levelCm: farmLevelNumber,
     status:
-      explicitFault || farmLevelNumber === null || !isValidPhysicalLevel(farmLevelNumber)
+      farmLevelNumber === null || !isValidPhysicalLevel(farmLevelNumber)
         ? ('FAULT' as const)
         : ('OK' as const),
     lastReadingTime: readingTimestamp,
@@ -95,7 +109,7 @@ export function applyBenchTelemetryToLocation(
     ...loc.downstreamSensor,
     levelCm: downLevelNumber,
     status:
-      explicitFault || downLevelNumber === null || !isValidPhysicalLevel(downLevelNumber)
+      downLevelNumber === null || !isValidPhysicalLevel(downLevelNumber)
         ? ('FAULT' as const)
         : ('OK' as const),
     lastReadingTime: readingTimestamp,
@@ -172,12 +186,9 @@ export function applyBenchTelemetryToLocation(
         status: 'NORMAL' as const,
       };
 
-  const effectiveFarmForFreeboard = farmLevelNumber ?? loc.totalChannelDepthCm;
   const freeboardCm =
     typeof reading.freeboardCm === 'number' && Number.isFinite(reading.freeboardCm)
       ? Math.max(0, Number(reading.freeboardCm.toFixed(1)))
-      : farmLevelNumber !== null
-      ? Math.max(0, Number((loc.totalChannelDepthCm - effectiveFarmForFreeboard).toFixed(1)))
       : loc.freeboardCm;
 
   // Rate of rise is only treated as active when genuinely supplied or computed from real timestamps
@@ -203,6 +214,32 @@ export function applyBenchTelemetryToLocation(
     freeboardCm,
     thresholds
   );
+
+  const boxAStatus = reading.boxAStatus || getBenchBoxStatus(farmLevelNumber, 3.0, 3.0, 4.5);
+  const boxBStatus = reading.boxBStatus || getBenchBoxStatus(downLevelNumber, 4.5, 3.0, 7.0);
+  const hasRedAlert =
+    boxAStatus.startsWith('RED_ALERT') || boxBStatus.startsWith('RED_ALERT');
+  const hasGreenAlert =
+    boxAStatus.startsWith('GREEN_ALERT') || boxBStatus.startsWith('GREEN_ALERT');
+  const greenLedOn =
+    typeof reading.greenLedOn === 'boolean'
+      ? reading.greenLedOn
+      : !hasRedAlert && hasGreenAlert;
+  const redLedOn =
+    typeof reading.redLedOn === 'boolean' ? reading.redLedOn : hasRedAlert;
+  const buzzerOn =
+    typeof reading.buzzerOn === 'boolean' ? reading.buzzerOn : hasRedAlert;
+  const junctionDetail =
+    reading.junctionDetail ||
+    (farmLevelNumber === null || downLevelNumber === null
+      ? `Box A (Farm Side): ${farmLevelNumber ?? 'FAULT'} cm [${boxAStatus}] | Box B (Canal): ${downLevelNumber ?? 'FAULT'} cm [${boxBStatus}] | Junction comparison unavailable because a sensor reading is missing.`
+      : `Box A (Farm Side): ${farmLevelNumber} cm [${boxAStatus}] | Box B (Canal): ${downLevelNumber} cm [${boxBStatus}] | ${
+          downLevelNumber > farmLevelNumber
+            ? `Canal (Box B) is higher than Farm (Box A) by ${Number((downLevelNumber - farmLevelNumber).toFixed(2))} cm (potential backflow).`
+            : farmLevelNumber > downLevelNumber
+            ? `Farm (Box A) is higher than Canal (Box B) by ${Number((farmLevelNumber - downLevelNumber).toFixed(2))} cm.`
+            : `Farm (Box A) and Canal (Box B) are equal at ${farmLevelNumber} cm.`
+        }`);
 
   let riskReason = evalResult.reason;
   if (evalResult.riskLevel === 'SENSOR_FAULT' && reading.faultReason) {
@@ -269,15 +306,13 @@ export function applyBenchTelemetryToLocation(
       : false;
 
   const shouldBeaconBeOn =
+    hasDirectFlow &&
     evalResult.riskLevel !== 'SENSOR_FAULT' &&
     (evalResult.shouldActivateBeacon ||
       (loc.beaconState.isActive &&
         ((loc.beaconState.holdSecondsRemaining ?? 0) > 0 || !mitigationMet)));
 
-  const channelCapacityPct =
-    farmValid && farmLevelNumber !== null
-      ? Math.min(100, Math.max(0, Math.round((farmLevelNumber / loc.totalChannelDepthCm) * 100)))
-      : loc.channelCapacityPct;
+  const channelCapacityPct = loc.channelCapacityPct;
 
   const farmDistRaw =
     typeof reading.farmDistanceCm === 'number' && Number.isFinite(reading.farmDistanceCm)
@@ -291,8 +326,6 @@ export function applyBenchTelemetryToLocation(
   const rawSensorDistanceCm =
     farmDistRaw !== null
       ? farmDistRaw
-      : farmValid && farmLevelNumber !== null
-      ? Math.max(0, Number((loc.totalChannelDepthCm - farmLevelNumber).toFixed(1)))
       : loc.rawSensorDistanceCm;
 
   const sluiceGateStatus =
@@ -300,18 +333,12 @@ export function applyBenchTelemetryToLocation(
       ? ('CLOSED' as const)
       : ('OPEN' as const);
 
-  const greenLedOn =
-    typeof reading.greenLedOn === 'boolean'
-      ? reading.greenLedOn
-      : evalResult.riskLevel === 'NORMAL';
-  const redLedOn =
-    typeof reading.redLedOn === 'boolean'
-      ? reading.redLedOn
-      : evalResult.riskLevel !== 'NORMAL';
-  const buzzerOn =
-    typeof reading.buzzerOn === 'boolean'
-      ? reading.buzzerOn
-      : evalResult.riskLevel !== 'SENSOR_FAULT' && shouldBeaconBeOn;
+  const benchRiskLevel =
+    explicitFault || !farmValid || !downValid
+      ? 'SENSOR_FAULT'
+      : redLedOn
+      ? 'DANGER'
+      : 'NORMAL';
 
   return {
     ...loc,
@@ -327,6 +354,11 @@ export function applyBenchTelemetryToLocation(
       buzzerOn,
       rateOfRiseFromHardware,
     },
+    benchJunctionStatus: {
+      boxAStatus,
+      boxBStatus,
+      junctionDetail,
+    },
     freeboardCm,
     channelCapacityPct,
     farmSideSensor: updatedFarmSensor,
@@ -335,20 +367,27 @@ export function applyBenchTelemetryToLocation(
     floatSwitch: updatedFloatSwitch,
     differentialLevelCm: differential ?? 0,
     rateOfRiseCmHr,
-    riskLevel: evalResult.riskLevel,
-    riskReason,
+    riskLevel: hasDirectFlow ? evalResult.riskLevel : benchRiskLevel,
+    riskReason: hasDirectFlow
+      ? riskReason
+      : explicitFault && reading.faultReason
+      ? `${junctionDetail} (${reading.faultReason})`
+      : junctionDetail,
     hydraulicState: hydraulicResult.hydraulicState,
     hydraulicReason,
     blockageDiagnosis: diag,
     sluiceGateStatus,
     beaconState: {
       ...loc.beaconState,
-      isActive: shouldBeaconBeOn,
-      mode: shouldBeaconBeOn ? 'FLASHING_RED' : 'OFF',
+      isActive: hasDirectFlow ? shouldBeaconBeOn : buzzerOn,
+      mode: (hasDirectFlow ? shouldBeaconBeOn : buzzerOn) ? 'FLASHING_RED' : 'OFF',
       buzzerActive: buzzerOn,
-      activatedAt: shouldBeaconBeOn ? loc.beaconState.activatedAt || readingTimestamp : undefined,
+      activatedAt:
+        (hasDirectFlow ? shouldBeaconBeOn : buzzerOn)
+          ? loc.beaconState.activatedAt || readingTimestamp
+          : undefined,
       lastMitigatedAt:
-        !shouldBeaconBeOn && loc.beaconState.isActive
+        !(hasDirectFlow ? shouldBeaconBeOn : buzzerOn) && loc.beaconState.isActive
           ? readingTimestamp
           : loc.beaconState.lastMitigatedAt,
     },

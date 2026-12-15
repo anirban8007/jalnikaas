@@ -158,9 +158,6 @@ export const LiveMonitoringView: React.FC<LiveMonitoringViewProps> = ({
     ? false
     : location.benchHardwareState?.buzzerOn ?? location.beaconState.buzzerActive;
 
-  const showHardwareRateOfRise =
-    !waitingForFirstReading && Boolean(location.benchHardwareState?.rateOfRiseFromHardware);
-
   const rawDistFarm = location.benchRawDistancesCm?.farmCm ?? null;
   const rawDistCanal = location.benchRawDistancesCm?.downstreamCm ?? null;
 
@@ -176,13 +173,10 @@ export const LiveMonitoringView: React.FC<LiveMonitoringViewProps> = ({
     ? 'WAITING FOR HARDWARE TELEMETRY'
     : farmFault || downFault
     ? 'SENSOR FAULT / OUT-OF-RANGE'
-    : isBackflow
-    ? 'CANAL >= FARM: BACKFLOW RISK (TUBE/SLUICE)'
-    : location.riskLevel === 'CRITICAL'
-    ? 'CRITICAL WATER LEVEL ALERT'
-    : location.riskLevel === 'WARNING'
-    ? 'ELEVATED FARM WATER LEVEL'
-    : 'BOX A > BOX B: GRAVITY DRAINING';
+    : location.benchJunctionStatus?.junctionDetail ||
+      (isBackflow
+        ? 'CANAL >= FARM: BACKFLOW RISK (TUBE/SLUICE)'
+        : 'BOX A > BOX B: GRAVITY DRAINING');
 
   return (
     <div className="space-y-6">
@@ -435,6 +429,11 @@ export const LiveMonitoringView: React.FC<LiveMonitoringViewProps> = ({
                     <span className="text-slate-500">Echo Dist: {rawDistFarm} cm</span>
                   )}
                 </div>
+                {!waitingForFirstReading && location.benchJunctionStatus && (
+                  <p className="text-[10px] font-mono font-semibold text-slate-600">
+                    Junction status: {location.benchJunctionStatus.boxAStatus}
+                  </p>
+                )}
 
                 <p className="text-[10px] font-mono text-slate-400">
                   Box A (21×15 cm) • TRIG GPIO17 (Pin 11) • ECHO GPIO27 (Pin 13, 1kΩ/2kΩ)
@@ -490,6 +489,11 @@ export const LiveMonitoringView: React.FC<LiveMonitoringViewProps> = ({
                     <span className="text-slate-500">Echo Dist: {rawDistCanal} cm</span>
                   )}
                 </div>
+                {!waitingForFirstReading && location.benchJunctionStatus && (
+                  <p className="text-[10px] font-mono font-semibold text-slate-600">
+                    Junction status: {location.benchJunctionStatus.boxBStatus}
+                  </p>
+                )}
 
                 <p className="text-[10px] font-mono text-slate-400">
                   Box B (21×15 cm) • TRIG GPIO22 (Pin 15) • ECHO GPIO23 (Pin 16, 1kΩ/2kΩ)
@@ -541,11 +545,6 @@ export const LiveMonitoringView: React.FC<LiveMonitoringViewProps> = ({
                   >
                     {benchComparisonCondition}
                   </span>
-                  {showHardwareRateOfRise && (
-                    <span className="text-slate-600">
-                      Rise: {location.rateOfRiseCmHr > 0 ? `+${location.rateOfRiseCmHr}` : location.rateOfRiseCmHr} cm/h
-                    </span>
-                  )}
                 </div>
 
                 <p className="text-[10px] font-mono text-slate-400">
@@ -558,7 +557,7 @@ export const LiveMonitoringView: React.FC<LiveMonitoringViewProps> = ({
             <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-xs font-bold uppercase tracking-wider text-slate-700">
-                  Derived Bench Comparison &amp; Physical Hardware Outputs
+                  Measured Junction Condition &amp; Physical Hardware Outputs
                 </span>
                 <span className="font-mono text-[11px] text-slate-500">
                   {lastReceivedIso

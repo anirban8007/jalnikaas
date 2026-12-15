@@ -1048,8 +1048,8 @@ interface BenchStoredReading {
   farmDistanceCm?: number | null;
   downstreamDistanceCm?: number | null;
   differentialCm: number | null;
-  rateOfRiseCmHr: number;
-  rateOfRiseFromHardware: boolean;
+  rateOfRiseCmHr?: number;
+  rateOfRiseFromHardware?: boolean;
   freeboardCm?: number;
   floatTripped?: boolean;
   velocityMs?: number;
@@ -1058,6 +1058,9 @@ interface BenchStoredReading {
   greenLedOn: boolean;
   redLedOn: boolean;
   buzzerOn: boolean;
+  boxAStatus: string;
+  boxBStatus: string;
+  junctionDetail?: string;
   timestamp: string;
   receivedAt: string;
 }
@@ -1095,24 +1098,6 @@ function parseOptionalNullableNumber(value: unknown): { valid: boolean; value: n
   return { valid: false, value: undefined };
 }
 
-function computeBenchRateOfRise(
-  history: Array<{ timestamp: string; farmLevel: number }>
-): { rate: number; fromHardware: boolean } {
-  if (!history || history.length < 2) return { rate: 0, fromHardware: false };
-  const sorted = [...history].sort(
-    (a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime()
-  );
-  const latest = sorted[sorted.length - 1];
-  const previous = sorted[Math.max(0, sorted.length - 4)];
-  const timeDiffHours =
-    (new Date(latest.timestamp).getTime() - new Date(previous.timestamp).getTime()) / (1000 * 60 * 60);
-  if (timeDiffHours <= 0) return { rate: 0, fromHardware: false };
-  return {
-    rate: Number(((latest.farmLevel - previous.farmLevel) / timeDiffHours).toFixed(2)),
-    fromHardware: true,
-  };
-}
-
 function computeBenchConnectionState(entry: BenchNodeEntry | undefined, nowMs: number) {
   if (!entry) {
     return {
@@ -1129,6 +1114,20 @@ function computeBenchConnectionState(entry: BenchNodeEntry | undefined, nowMs: n
     return { connected: false, status: 'stale' as const, ageMs };
   }
   return { connected: false, status: 'disconnected' as const, ageMs };
+}
+
+function getBenchBoxStatus(
+  level: number | null,
+  redBelow: number,
+  greenMin: number,
+  greenMax: number
+): string {
+  if (level === null) return 'FAULT';
+  if (level < redBelow) return `RED_ALERT (<${redBelow} cm)`;
+  if (level > greenMin && level <= greenMax) {
+    return `GREEN_ALERT (${greenMin}-${greenMax} cm)`;
+  }
+  return 'NO_ALERT_BAND';
 }
 
 function computeBenchRiskPreview(reading: {
@@ -1152,60 +1151,19 @@ function computeBenchRiskPreview(reading: {
     farm > 450 ||
     down < 0 ||
     down > 450;
-
-  if (fault) {
-    return {
-      riskLevel: 'SENSOR_FAULT',
-      beaconActive: false,
-      greenLedOn: false,
-      redLedOn: true,
-      buzzerOn: false,
-    };
-  }
-  if (reading.floatTripped || farm >= 75 || (reading.freeboardCm !== undefined && reading.freeboardCm <= 10)) {
-    return {
-      riskLevel: 'CRITICAL',
-      beaconActive: true,
-      greenLedOn: false,
-      redLedOn: true,
-      buzzerOn: true,
-    };
-  }
-  const diff = reading.differentialCm ?? farm - down;
-  const rateRiseAlert = Boolean(reading.rateOfRiseFromHardware) && reading.rateOfRiseCmHr >= 8.0;
-  if (diff <= 0 || rateRiseAlert || (reading.velocityMs !== undefined && reading.velocityMs < 0)) {
-    return {
-      riskLevel: 'DANGER',
-      beaconActive: true,
-      greenLedOn: false,
-      redLedOn: true,
-      buzzerOn: true,
-    };
-  }
-  if (diff > 18 && reading.velocityMs !== undefined && reading.velocityMs < 0.15) {
-    return {
-      riskLevel: 'DANGER',
-      beaconActive: true,
-      greenLedOn: false,
-      redLedOn: true,
-      buzzerOn: true,
-    };
-  }
-  if (farm >= 50 || (Boolean(reading.rateOfRiseFromHardware) && reading.rateOfRiseCmHr >= 4.0)) {
-    return {
-      riskLevel: 'WARNING',
-      beaconActive: false,
-      greenLedOn: false,
-      redLedOn: true,
-      buzzerOn: false,
-    };
-  }
+  const boxAStatus = getBenchBoxStatus(farm, 3.0, 3.0, 4.5);
+  const boxBStatus = getBenchBoxStatus(down, 4.5, 3.0, 7.0);
+  const redLedOn =
+    boxAStatus.startsWith('RED_ALERT') || boxBStatus.startsWith('RED_ALERT');
+  const greenLedOn =
+    !redLedOn &&
+    (boxAStatus.startsWith('GREEN_ALERT') || boxBStatus.startsWith('GREEN_ALERT'));
   return {
-    riskLevel: 'NORMAL',
-    beaconActive: false,
-    greenLedOn: true,
-    redLedOn: false,
-    buzzerOn: false,
+    riskLevel: fault ? 'SENSOR_FAULT' : redLedOn ? 'DANGER' : 'NORMAL',
+    beaconActive: redLedOn,
+    greenLedOn,
+    redLedOn,
+    buzzerOn: redLedOn,
   };
 }
 
@@ -1217,6 +1175,21 @@ app.post('/api/telemetry/bench', (req: Request, res: Response) => {
   const body = req.body;
   if (!body || typeof body !== 'object' || Array.isArray(body)) {
     return res.status(400).json({ success: false, message: 'JSON object payload required.' });
+  }
+
+  const expectedKey = process.env.PI_TELEMETRY_API_KEY;
+  const authorization = req.header('authorization') || '';
+  const suppliedKey = authorization.startsWith('Bearer ') ? authorization.slice(7) : '';
+  if (!expectedKey) {
+    return res.status(503).json({
+      success: false,
+      message: 'Pi telemetry authentication is not configured on this server.',
+    });
+  }
+  const expected = Buffer.from(expectedKey);
+  const supplied = Buffer.from(suppliedKey);
+  if (expected.length !== supplied.length || !timingSafeEqual(expected, supplied)) {
+    return res.status(401).json({ success: false, message: 'Invalid telemetry credentials.' });
   }
 
   const node = resolveBenchNode(body.nodeKey);
@@ -1250,13 +1223,35 @@ app.post('/api/telemetry/bench', (req: Request, res: Response) => {
     });
   }
 
-  for (const boolField of ['floatTripped', 'sensorFault', 'greenLedOn', 'redLedOn', 'buzzerOn'] as const) {
+  for (const boolField of [
+    'floatTripped',
+    'sensorFault',
+    'greenLedOn',
+    'redLedOn',
+    'buzzerOn',
+    'simulated',
+  ] as const) {
     if (body[boolField] !== undefined && typeof body[boolField] !== 'boolean') {
       return res.status(400).json({ success: false, message: `${boolField} must be a boolean.` });
     }
   }
-  if (body.faultReason !== undefined && body.faultReason !== null && typeof body.faultReason !== 'string') {
-    return res.status(400).json({ success: false, message: 'faultReason must be a string.' });
+  const validBoxStatus = (value: unknown) =>
+    typeof value === 'string' &&
+    /^(FAULT|NO_ALERT_BAND|RED_ALERT|GREEN_ALERT)(?: \([^)]{1,48}\))?$/.test(value);
+  if (
+    (body.boxAStatus !== undefined && !validBoxStatus(body.boxAStatus)) ||
+    (body.boxBStatus !== undefined && !validBoxStatus(body.boxBStatus)) ||
+    (body.junctionDetail !== undefined &&
+      (typeof body.junctionDetail !== 'string' || body.junctionDetail.length > 500)) ||
+    (body.faultReason !== undefined &&
+      body.faultReason !== null &&
+      (typeof body.faultReason !== 'string' || body.faultReason.length > 500))
+  ) {
+    return res.status(400).json({ success: false, message: 'Invalid junction status details.' });
+  }
+
+  if (body.simulated === true) {
+    return res.status(202).json({ success: true, accepted: false, simulated: true });
   }
 
   let timestampIso: string;
@@ -1299,19 +1294,37 @@ app.post('/api/telemetry/bench', (req: Request, res: Response) => {
   const computedRateObj =
     rateParsed.value !== undefined && rateParsed.value !== null
       ? { rate: Number(rateParsed.value.toFixed(2)), fromHardware: true }
-      : computeBenchRateOfRise(updatedHistory);
+      : { rate: 0, fromHardware: false };
 
   const computedFreeboard =
     freeboardParsed.value !== undefined && freeboardParsed.value !== null
       ? Math.max(0, Number(freeboardParsed.value.toFixed(1)))
-      : farmLevelCm !== null
-      ? Math.max(0, Number((node.channelCapacityCm - farmLevelCm).toFixed(1)))
       : undefined;
 
   const faultReason =
     typeof body.faultReason === 'string' && body.faultReason.trim().length > 0
       ? body.faultReason.trim().slice(0, 240)
       : undefined;
+  const boxAStatus =
+    typeof body.boxAStatus === 'string'
+      ? body.boxAStatus
+      : getBenchBoxStatus(farmLevelCm, 3.0, 3.0, 4.5);
+  const boxBStatus =
+    typeof body.boxBStatus === 'string'
+      ? body.boxBStatus
+      : getBenchBoxStatus(downstreamLevelCm, 4.5, 3.0, 7.0);
+  const flowNote =
+    farmLevelCm === null || downstreamLevelCm === null
+      ? 'Junction comparison unavailable because a sensor reading is missing.'
+      : downstreamLevelCm > farmLevelCm
+      ? `Canal (Box B) is higher than Farm (Box A) by ${Number((downstreamLevelCm - farmLevelCm).toFixed(2))} cm (potential backflow).`
+      : farmLevelCm > downstreamLevelCm
+      ? `Farm (Box A) is higher than Canal (Box B) by ${Number((farmLevelCm - downstreamLevelCm).toFixed(2))} cm.`
+      : `Farm (Box A) and Canal (Box B) are equal at ${farmLevelCm} cm.`;
+  const junctionDetail =
+    typeof body.junctionDetail === 'string'
+      ? body.junctionDetail.trim().slice(0, 500)
+      : `Box A (Farm Side): ${farmLevelCm ?? 'FAULT'} cm [${boxAStatus}] | Box B (Canal): ${downstreamLevelCm ?? 'FAULT'} cm [${boxBStatus}] | ${flowNote}`;
 
   const previewBase = {
     farmLevelCm,
@@ -1334,8 +1347,12 @@ app.post('/api/telemetry/bench', (req: Request, res: Response) => {
     ...(farmDistanceCm !== undefined ? { farmDistanceCm } : {}),
     ...(downstreamDistanceCm !== undefined ? { downstreamDistanceCm } : {}),
     differentialCm,
-    rateOfRiseCmHr: computedRateObj.rate,
-    rateOfRiseFromHardware: computedRateObj.fromHardware,
+    ...(computedRateObj.fromHardware
+      ? {
+          rateOfRiseCmHr: computedRateObj.rate,
+          rateOfRiseFromHardware: true,
+        }
+      : {}),
     ...(computedFreeboard !== undefined ? { freeboardCm: computedFreeboard } : {}),
     ...(body.floatTripped !== undefined ? { floatTripped: body.floatTripped } : {}),
     ...(velocityParsed.value !== undefined && velocityParsed.value !== null
@@ -1343,6 +1360,9 @@ app.post('/api/telemetry/bench', (req: Request, res: Response) => {
       : {}),
     ...(body.sensorFault !== undefined ? { sensorFault: body.sensorFault } : {}),
     ...(faultReason ? { faultReason } : {}),
+    boxAStatus,
+    boxBStatus,
+    junctionDetail,
     greenLedOn: body.greenLedOn !== undefined ? body.greenLedOn : riskPreview.greenLedOn,
     redLedOn: body.redLedOn !== undefined ? body.redLedOn : riskPreview.redLedOn,
     buzzerOn: body.buzzerOn !== undefined ? body.buzzerOn : riskPreview.buzzerOn,

@@ -343,6 +343,11 @@ export interface LocationData {
     buzzerOn: boolean;
     rateOfRiseFromHardware: boolean;
   };
+  benchJunctionStatus?: {
+    boxAStatus: string;
+    boxBStatus: string;
+    junctionDetail: string;
+  };
 }
 
 export interface FarmerRecord {
@@ -520,6 +525,10 @@ export interface BenchTelemetryPayload {
   greenLedOn?: boolean;
   redLedOn?: boolean;
   buzzerOn?: boolean;
+  boxAStatus?: string;
+  boxBStatus?: string;
+  junctionDetail?: string;
+  simulated?: boolean;
   timestamp?: string;
 }
 
@@ -531,7 +540,7 @@ export interface BenchTelemetryReading {
   farmDistanceCm?: number | null;
   downstreamDistanceCm?: number | null;
   differentialCm: number | null;
-  rateOfRiseCmHr: number;
+  rateOfRiseCmHr?: number;
   rateOfRiseFromHardware?: boolean;
   freeboardCm?: number;
   floatTripped?: boolean;
@@ -541,6 +550,9 @@ export interface BenchTelemetryReading {
   greenLedOn?: boolean;
   redLedOn?: boolean;
   buzzerOn?: boolean;
+  boxAStatus?: string;
+  boxBStatus?: string;
+  junctionDetail?: string;
   timestamp: string;
   receivedAt: string;
 }
