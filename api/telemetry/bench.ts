@@ -211,7 +211,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse): Promis
       ['HSET', BENCH_HASH, nodeKey, JSON.stringify(reading)],
     ]);
     res.setHeader('Cache-Control', 'no-store');
-    res.status(202).json({ success: true, accepted: true, receivedAt: reading.receivedAt });
+    res.status(200).json({ success: true, accepted: true, receivedAt: reading.receivedAt });
     return;
   }
 
